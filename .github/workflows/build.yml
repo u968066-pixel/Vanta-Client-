@@ -1,5 +1,5 @@
 
-name: Build Vanta Client
+name: Build VANTA Client
 
 on:
   workflow_dispatch:
@@ -25,24 +25,52 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Install unzip
-        run: sudo apt-get update && sudo apt-get install -y unzip
-
-      - name: Check and unpack VANTA Client
+      - name: Check ZIP
         shell: bash
         run: |
-          set -euo pipefail
+          set -euxo pipefail
+          ls -la
+          test -f Vanta-Client.zip
+          unzip -t Vanta-Client.zip
+          echo "ZIP archive is valid"
 
-          test -f Vanta-Client.zip || {
-            echo "ERROR: Vanta-Client.zip not found"
+      - name: Extract project
+        shell: bash
+        run: |
+          set -euxo pipefail
+
+          mkdir -p extracted
+          unzip -oq Vanta-Client.zip -d extracted
+
+          echo "Archive structure:"
+          find extracted -maxdepth 5 -type f | head -150
+
+          BUILD_FILE="$(find extracted -type f \
+            \( -name build.gradle -o -name build.gradle.kts \) \
+            -print -quit)"
+
+          if [ -z "$BUILD_FILE" ]; then
+            echo "ERROR: Gradle build file not found in ZIP"
             exit 1
-          }
+          fi
 
-          unzip -oq Vanta-Client.zip -d .
+          PROJECT_DIR="$(dirname "$BUILD_FILE")"
 
-          test -f build.gradle
-          test -f src/main/java/com/client/CoreInitializer.java
-          test -f src/main/resources/fabric.mod.json
+          echo "Project directory: $PROJECT_DIR"
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Check project files
+        shell: bash
+        run: |
+          set -euxo pipefail
+
+          test -f "$PROJECT_DIR/settings.gradle" || \
+          test -f "$PROJECT_DIR/settings.gradle.kts"
+
+          test -d "$PROJECT_DIR/src"
+
+          echo "Project files found"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -50,12 +78,17 @@ jobs:
           gradle-version: '8.11.1'
 
       - name: Build VANTA Client
-        run: gradle build --no-daemon
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd "$PROJECT_DIR"
+          gradle build --no-daemon
 
-      - name: Upload mod JAR
+      - name: Upload JAR
         uses: actions/upload-artifact@v4
         with:
-          name: vanta-client-jar
-          path: build/libs/*.jar
+          name: VANTA-Client
+          path: |
+            ${{ env.PROJECT_DIR }}/build/libs/*.jar
           if-no-files-found: error
           retention-days: 14
