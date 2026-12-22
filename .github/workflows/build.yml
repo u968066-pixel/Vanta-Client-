@@ -1,70 +1,15 @@
-name: Vanta Client Build
-
-on:
-  push:
-    branches:
-      - main
-      - master
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Java 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.11.1'
-
-      - name: Install unzip
-        run: sudo apt-get update && sudo apt-get install -y unzip
-
-      - name: Extract project archives
+      - name: Extract VANTA Client
         shell: bash
         run: |
           set -euo pipefail
 
-          for archive in Vanta-Part-1.zip Vanta-Part-2.zip Vanta-Part-3.zip Vanta-Part-4.zip Vanta-Part-5.zip; do
-            test -f "$archive" || {
-              echo "Archive not found: $archive"
-              exit 1
-            }
-            unzip -o "$archive" -d .
-          done
-
-      - name: Locate Gradle project
-        id: project
-        shell: bash
-        run: |
-          BUILD_FILE="$(find . -name build.gradle -not -path './.gradle/*' | head -n 1)"
-
-          if [ -z "$BUILD_FILE" ]; then
-            echo "ERROR: build.gradle not found"
+          if [ ! -f Vanta-Client.zip ]; then
+            echo "Vanta-Client.zip not found!"
             exit 1
           fi
 
-          echo "dir=$(dirname "$BUILD_FILE")" >> "$GITHUB_OUTPUT"
+          unzip -oq Vanta-Client.zip -d .
 
-      - name: Build project
-        working-directory: ${{ steps.project.outputs.dir }}
-        run: gradle build --no-daemon
-
-      - name: Upload JAR
-        uses: actions/upload-artifact@v4
-        with:
-          name: Vanta-Client
-          path: ${{ steps.project.outputs.dir }}/build/libs/*.jar
-          if-no-files-found: error
+          test -f build.gradle
+          test -f src/main/java/com/client/CoreInitializer.java
+          test -f src/main/resources/fabric.mod.json
