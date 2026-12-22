@@ -27,7 +27,7 @@ jobs:
 
       - name: Extract VANTA project
         run: |
-          unzip -q "Vanta-Client(6).zip" -d project
+          unzip -q "Vanta-Client(7).zip" -d project
 
       - name: Build VANTA Client
         working-directory: project
