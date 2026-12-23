@@ -1,10 +1,15 @@
 
-name: Build VANTA Client
+name: VANTA Client Build
 
 on:
-  push:
-    branches: [ "main" ]
   workflow_dispatch:
+  push:
+    paths:
+      - "Vanta-Client-*.zip"
+      - ".github/workflows/vanta-build.yml"
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -14,28 +19,116 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 21
+      - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: "21"
+          cache: gradle
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.11.1'
-
-      - name: Extract VANTA project
+      - name: Check all 20 ZIP files
+        shell: bash
         run: |
-          unzip -q "Vanta-Client(7).zip" -d project
+          set -e
+          for i in $(seq -w 1 20); do
+            file="Vanta-Client-${i}.zip"
+            if [ ! -f "$file" ]; then
+              echo "Missing: $file"
+              exit 1
+            fi
+            unzip -t "$file"
+          done
+
+      - name: Extract and join source parts
+        shell: bash
+        run: |
+          set -e
+          mkdir -p chunks source
+          for i in $(seq -w 1 20); do
+            unzip -oq "Vanta-Client-${i}.zip" -d chunks
+          done
+
+          for i in $(seq -w 1 20); do
+            test -f "chunks/Vanta-Client-${i}.part"
+          done
+
+          cat chunks/Vanta-Client-*.part > source.zip
+          unzip -t source.zip
+          unzip -oq source.zip -d source
+
+      - name: Find Gradle project
+        id: project
+        shell: bash
+        run: |
+          set -e
+          FILE=$(find source -name gradlew -type f | head -n 1)
+          if [ -z "$FILE" ]; then
+            echo "gradlew not found in source archive"
+            exit 1
+          fi
+          DIR=$(dirname "$FILE")
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Rebrand VANTA Client
+        working-directory: source
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+
+          root = Path(".")
+          props = root / "gradle.properties"
+
+          if props.exists():
+              lines = props.read_text().splitlines()
+              updates = {
+                  "maven_group": "com.vanta",
+                  "archives_base_name": "vanta-client",
+              }
+              result = []
+              seen = set()
+              for line in lines:
+                  key = line.split("=", 1)[0].strip()
+                  if key in updates:
+                      result.append(f"{key}={updates[key]}")
+                      seen.add(key)
+                  else:
+                      result.append(line)
+              for key, value in updates.items():
+                  if key not in seen:
+                      result.append(f"{key}={value}")
+              props.write_text("\n".join(result) + "\n")
+
+          for file in root.rglob("fabric.mod.json"):
+              data = json.loads(file.read_text())
+              data["name"] = "VANTA Client"
+              data["description"] = "VANTA Client for Minecraft Fabric"
+              file.write_text(json.dumps(data, indent=2) + "\n")
+          PY
 
       - name: Build VANTA Client
-        working-directory: project
-        run: gradle build
+        working-directory: ${{ steps.project.outputs.dir }}
+        shell: bash
+        run: |
+          chmod +x gradlew
+          ./gradlew clean build --no-daemon
 
-      - name: Upload JAR
+      - name: Collect JAR files
+        shell: bash
+        run: |
+          mkdir -p release
+          find "${{ steps.project.outputs.dir }}/build/libs" \
+            -maxdepth 1 -type f -name "*.jar" \
+            ! -name "*-sources.jar" \
+            ! -name "*-dev.jar" \
+            -exec cp {} release/ \;
+
+          test -n "$(find release -name '*.jar' -print -quit)"
+
+      - name: Upload VANTA Client
         uses: actions/upload-artifact@v4
         with:
-          name: VANTA-Client
-          path: project/build/libs/*.jar
+          name: Vanta-Client
+          path: release/*.jar
           if-no-files-found: error
