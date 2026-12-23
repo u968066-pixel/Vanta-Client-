@@ -24,7 +24,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-          cache: gradle
 
       - name: Check all 20 ZIP files
         shell: bash
@@ -44,6 +43,7 @@ jobs:
         run: |
           set -e
           mkdir -p chunks source
+
           for i in $(seq -w 1 20); do
             unzip -oq "Vanta-Client-${i}.zip" -d chunks
           done
@@ -52,7 +52,10 @@ jobs:
             test -f "chunks/Vanta-Client-${i}.part"
           done
 
-          cat chunks/Vanta-Client-*.part > source.zip
+          for i in $(seq -w 1 20); do
+            cat "chunks/Vanta-Client-${i}.part" >> source.zip
+          done
+
           unzip -t source.zip
           unzip -oq source.zip -d source
 
@@ -62,10 +65,12 @@ jobs:
         run: |
           set -e
           FILE=$(find source -name gradlew -type f | head -n 1)
+
           if [ -z "$FILE" ]; then
-            echo "gradlew not found in source archive"
+            echo "ERROR: gradlew not found"
             exit 1
           fi
+
           DIR=$(dirname "$FILE")
           echo "dir=$DIR" >> "$GITHUB_OUTPUT"
 
@@ -84,20 +89,25 @@ jobs:
               lines = props.read_text().splitlines()
               updates = {
                   "maven_group": "com.vanta",
-                  "archives_base_name": "vanta-client",
+                  "archives_base_name": "vanta-client"
               }
+
               result = []
               seen = set()
+
               for line in lines:
                   key = line.split("=", 1)[0].strip()
+
                   if key in updates:
                       result.append(f"{key}={updates[key]}")
                       seen.add(key)
                   else:
                       result.append(line)
+
               for key, value in updates.items():
                   if key not in seen:
                       result.append(f"{key}={value}")
+
               props.write_text("\n".join(result) + "\n")
 
           for file in root.rglob("fabric.mod.json"):
@@ -118,8 +128,11 @@ jobs:
         shell: bash
         run: |
           mkdir -p release
+
           find "${{ steps.project.outputs.dir }}/build/libs" \
-            -maxdepth 1 -type f -name "*.jar" \
+            -maxdepth 1 \
+            -type f \
+            -name "*.jar" \
             ! -name "*-sources.jar" \
             ! -name "*-dev.jar" \
             -exec cp {} release/ \;
